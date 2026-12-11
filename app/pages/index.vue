@@ -67,12 +67,6 @@ const language = ref('JavaScript')
 const fileName = ref('untitled')
 const theme = ref('Midnight')
 const font = ref('Iosevka')
-const languageOpen = ref(false)
-const fontOpen = ref(false)
-const languageQuery = ref('')
-const languageSearchInput = ref<HTMLInputElement | null>(null)
-const languageTrigger = ref<HTMLButtonElement | null>(null)
-const fontTrigger = ref<HTMLButtonElement | null>(null)
 const fontSize = ref(15)
 const padding = ref(48)
 const backgroundOpacity = ref(100)
@@ -82,13 +76,41 @@ const background = ref('Aurora')
 const backgroundMode = ref<'gradient' | 'image'>('image')
 const imagePreset = ref('Golden hour')
 const copied = ref(false)
+const isExporting = ref(false)
+const hasMounted = ref(false)
+const saveState = ref<'saved' | 'saving' | 'error'>('saved')
+const toast = useToast()
+const storageKey = 'codeshot:workspace:v1'
+let saveTimer: ReturnType<typeof setTimeout> | undefined
 
 const languages = [
   'JavaScript', 'TypeScript', 'HTML', 'CSS', 'Vue', 'Python', 'Bash', 'JSON',
   'Go', 'Rust', 'Zig', 'Laravel', 'PHP', 'C++', 'Java', 'SQL', 'Ruby',
   'Swift', 'Kotlin', 'YAML', 'Markdown',
 ]
-const filteredLanguages = computed(() => languages.filter(item => item.toLowerCase().includes(languageQuery.value.trim().toLowerCase())))
+const languageIcons: Record<string, string> = {
+  JavaScript: 'devicon:javascript',
+  TypeScript: 'devicon:typescript',
+  HTML: 'devicon:html5',
+  CSS: 'devicon:css3',
+  Vue: 'devicon:vuejs',
+  Python: 'devicon:python',
+  Bash: 'devicon:bash',
+  JSON: 'devicon:json',
+  Go: 'devicon:go',
+  Rust: 'devicon:rust',
+  Zig: 'devicon:zig',
+  Laravel: 'devicon:laravel',
+  PHP: 'devicon:php',
+  'C++': 'devicon:cplusplus',
+  Java: 'devicon:java',
+  SQL: 'devicon:sqlite',
+  Ruby: 'devicon:ruby',
+  Swift: 'devicon:swift',
+  Kotlin: 'devicon:kotlin',
+  YAML: 'devicon:yaml',
+  Markdown: 'devicon:markdown',
+}
 const languageIds: Record<string, string> = {
   JavaScript: 'javascript',
   TypeScript: 'typescript',
@@ -218,67 +240,63 @@ console.log("Hello, Codeshot!");
 \`\`\`
 ♥ Made for the love of code.`,
 }
-function selectLanguage(event: MouseEvent) {
-  const selected = (event.currentTarget as HTMLButtonElement).dataset.language ?? ''
-  languageOpen.value = false
-  languageQuery.value = ''
-  nextTick(() => languageTrigger.value?.focus())
+function selectLanguage(selected: string) {
   if (selected === language.value) return
   samples[language.value] = code.value
   language.value = selected
   code.value = samples[selected] ?? ''
 }
 
-function openLanguageMenu() {
-  languageOpen.value = !languageOpen.value
-  fontOpen.value = false
-  if (languageOpen.value) nextTick(() => languageSearchInput.value?.focus())
-}
-
-function openFontMenu() {
-  fontOpen.value = !fontOpen.value
-  languageOpen.value = false
-}
-
-function selectFont(event: MouseEvent) {
-  font.value = (event.currentTarget as HTMLButtonElement).dataset.font ?? font.value
-  fontOpen.value = false
-  nextTick(() => fontTrigger.value?.focus())
-}
-
-function closeMenus(restoreFocus = false) {
-  const wasLanguageOpen = languageOpen.value
-  const wasFontOpen = fontOpen.value
-  languageOpen.value = false
-  fontOpen.value = false
-  languageQuery.value = ''
-  if (restoreFocus) {
-    nextTick(() => (wasLanguageOpen ? languageTrigger.value : wasFontOpen ? fontTrigger.value : null)?.focus())
+function restoreWorkspace() {
+  try {
+    const saved = localStorage.getItem(storageKey)
+    if (!saved) return
+    const state = JSON.parse(saved) as Record<string, unknown>
+    if (typeof state.code === 'string') code.value = state.code
+    if (typeof state.language === 'string' && languages.includes(state.language)) language.value = state.language
+    if (typeof state.fileName === 'string') fileName.value = state.fileName
+    if (typeof state.theme === 'string' && themes.some(item => item.name === state.theme)) theme.value = state.theme
+    if (typeof state.font === 'string' && fonts.includes(state.font)) font.value = state.font
+    if (typeof state.fontSize === 'number') fontSize.value = Math.min(24, Math.max(11, state.fontSize))
+    if (typeof state.padding === 'number') padding.value = Math.min(80, Math.max(24, state.padding))
+    if (typeof state.backgroundOpacity === 'number') backgroundOpacity.value = Math.min(100, Math.max(0, state.backgroundOpacity))
+    if (typeof state.glassEffect === 'number') glassEffect.value = Math.min(100, Math.max(0, state.glassEffect))
+    if (typeof state.showLines === 'boolean') showLines.value = state.showLines
+    if (typeof state.background === 'string' && backgrounds.some(item => item.name === state.background)) background.value = state.background
+    if (state.backgroundMode === 'gradient' || state.backgroundMode === 'image') backgroundMode.value = state.backgroundMode
+    if (typeof state.imagePreset === 'string' && imageBackgrounds.some(item => item.name === state.imagePreset)) imagePreset.value = state.imagePreset
+  } catch {
+    // Storage can be unavailable in private or restricted browsing contexts.
   }
 }
 
-function handleMenuKeys(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    closeMenus(true)
-    return
-  }
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-  const options = (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="option"]')
-  if (!options.length) return
-  event.preventDefault()
-  const current = [...options].indexOf(document.activeElement as HTMLButtonElement)
-  const next = event.key === 'ArrowDown'
-    ? (current + 1 + options.length) % options.length
-    : (current <= 0 ? options.length : current) - 1
-  options[next]?.focus()
-}
+onMounted(() => {
+  restoreWorkspace()
+  hasMounted.value = true
+})
 
-function handleOutsideClick(event: MouseEvent) {
-  if (!(event.target as HTMLElement).closest('.custom-dropdown')) closeMenus()
-}
-
-onMounted(() => document.addEventListener('click', handleOutsideClick))
-onBeforeUnmount(() => document.removeEventListener('click', handleOutsideClick))
+watch(
+  [code, language, fileName, theme, font, fontSize, padding, backgroundOpacity, glassEffect, showLines, background, backgroundMode, imagePreset],
+  () => {
+    if (!hasMounted.value) return
+    if (saveTimer) clearTimeout(saveTimer)
+    saveState.value = 'saving'
+    saveTimer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({
+          code: code.value, language: language.value, fileName: fileName.value, theme: theme.value,
+          font: font.value, fontSize: fontSize.value, padding: padding.value,
+          backgroundOpacity: backgroundOpacity.value, glassEffect: glassEffect.value,
+          showLines: showLines.value, background: background.value,
+          backgroundMode: backgroundMode.value, imagePreset: imagePreset.value,
+        }))
+        saveState.value = 'saved'
+      } catch {
+        saveState.value = 'error'
+      }
+    }, 250)
+  },
+)
 
 const themes = [
   { name: 'Midnight', bg: '#17191f', ink: '#e8e8ed', accent: '#c4a1ff', muted: '#747987' },
@@ -305,6 +323,7 @@ const imageBackgrounds = [
   { name: 'Tropical', src: tropicalImage },
 ]
 const activeTheme = computed(() => themes.find(item => item.name === theme.value) ?? themes[0]!)
+const activeLanguageIcon = computed(() => languageIcons[language.value] ?? 'devicon:devicon')
 const activeBackground = computed(() => backgrounds.find(item => item.name === background.value) ?? backgrounds[0]!)
 const activeImage = computed(() => imageBackgrounds.find(item => item.name === imagePreset.value) ?? imageBackgrounds[0]!)
 const stageGradient = computed(() => `linear-gradient(135deg, ${activeBackground.value.colors.map((color, index) => `${color} ${Math.round(index * 100 / (activeBackground.value.colors.length - 1))}%`).join(', ')})`)
@@ -390,13 +409,18 @@ async function copyCode() {
   try {
     await navigator.clipboard.writeText(code.value)
     copied.value = true
+    toast.add({ title: 'Code copied', description: 'Your snippet is ready to paste.', color: 'success' })
     window.setTimeout(() => copied.value = false, 1600)
   } catch {
     copied.value = false
+    toast.add({ title: 'Could not copy code', description: 'Check clipboard permissions and try again.', color: 'error' })
   }
 }
 
 async function downloadImage() {
+  if (isExporting.value) return
+  isExporting.value = true
+  try {
   await document.fonts.load(`${fontSize.value}px "${font.value}"`)
   const canvas = document.createElement('canvas')
   const scale = 2
@@ -407,7 +431,7 @@ async function downloadImage() {
   canvas.width = width * scale
   canvas.height = height * scale
   const ctx = canvas.getContext('2d')
-  if (!ctx) return
+  if (!ctx) throw new Error('Canvas is unavailable')
   ctx.scale(scale, scale)
   if (backgroundMode.value === 'image') {
     try {
@@ -462,7 +486,8 @@ async function downloadImage() {
   ctx.fillStyle = activeTheme.value.muted
   ctx.textAlign = 'center'
   ctx.font = '10px Arial'
-  ctx.fillText(`${language.value.toLowerCase()} · ${fileName.value || 'untitled'}`, width / 2, cardY + 24)
+  const label = `${language.value.toLowerCase()} · ${fileName.value || 'untitled'}`
+  ctx.fillText(label, width / 2, cardY + 24)
   ctx.fillStyle = activeTheme.value.muted
   ctx.textAlign = 'left'
   ctx.font = `${fontSize.value}px "${font.value}", monospace`
@@ -491,9 +516,16 @@ async function downloadImage() {
     }
   })
   const link = document.createElement('a')
-  link.download = 'codeshot.png'
+  const safeName = (fileName.value.trim() || 'untitled').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
+  link.download = `${safeName || 'untitled'}.png`
   link.href = canvas.toDataURL('image/png')
   link.click()
+  toast.add({ title: 'Image downloaded', description: `${link.download} is ready to share.`, color: 'success' })
+  } catch {
+    toast.add({ title: 'Export failed', description: 'Please try again. If the issue continues, try a smaller snippet.', color: 'error' })
+  } finally {
+    isExporting.value = false
+  }
 }
 </script>
 
@@ -505,8 +537,15 @@ async function downloadImage() {
         <span>code<span class="brand-light">shot</span></span>
       </a>
       <div class="topbar-right">
-        <span class="saved"><i></i> All changes saved</span>
-        <button class="share-button" @click="downloadImage"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 11v5h12v-5" /></svg> Export image</button>
+        <span class="saved" role="status" aria-live="polite"><i></i>{{ saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Could not save locally' : 'Saved in this browser' }}</span>
+        <span class="language-indicator" :title="`${language} selected`" :aria-label="`${language} selected`">
+          <UIcon :name="activeLanguageIcon" aria-hidden="true" />
+          <span>{{ language }}</span>
+        </span>
+        <UColorModeButton aria-label="Toggle light and dark theme" title="Toggle light and dark theme" size="sm" />
+        <UButton class="share-button" color="neutral" variant="solid" size="sm" :loading="isExporting" @click="downloadImage">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 11v5h12v-5" /></svg> Export image
+        </UButton>
       </div>
     </header>
 
@@ -514,53 +553,30 @@ async function downloadImage() {
       <section class="intro">
         <div class="eyebrow"><span></span> A little tool for your code</div>
         <h1>Make code <em>look good.</em></h1>
-        <p>Turn a snippet into something worth sharing.</p>
+        <p>Paste or write code, make it yours, then download a share-ready image.</p>
       </section>
 
       <section class="editor-card">
         <div class="toolbar">
           <div class="toolbar-left">
-            <div class="select-wrap custom-dropdown language-select" @keydown="handleMenuKeys">
-              <button ref="languageTrigger" class="dropdown-trigger" type="button" aria-label="Choose code language" aria-haspopup="listbox" :aria-expanded="languageOpen" @click="openLanguageMenu">
-                <span>{{ language }}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-              </button>
-              <div v-if="languageOpen" class="dropdown-panel language-panel">
-                <label class="dropdown-search">
-                  <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.5" cy="7.5" r="4.5"/><path d="m11 11 4 4"/></svg>
-                  <input ref="languageSearchInput" v-model="languageQuery" type="search" placeholder="Find a language..." aria-label="Search languages" @keydown.esc.stop.prevent="closeMenus(true)">
-                  <kbd>esc</kbd>
-                </label>
-                <div class="dropdown-options" role="listbox" aria-label="Languages">
-                  <button v-for="item in filteredLanguages" :key="item" class="dropdown-option" :class="{ selected: language === item }" type="button" role="option" :aria-selected="language === item" :data-language="item" @click="selectLanguage">
-                    <span class="option-label">{{ item }}</span><span v-if="language === item" class="option-check">✓</span>
-                  </button>
-                  <div v-if="!filteredLanguages.length" class="empty-options">No languages found</div>
-                </div>
-                <div class="dropdown-foot"><span>{{ filteredLanguages.length }} languages</span><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span></div>
-              </div>
-            </div>
+            <USelectMenu
+              :model-value="language"
+              :items="languages"
+              :search-input="{ placeholder: 'Search languages…' }"
+              aria-label="Choose code language"
+              class="language-menu"
+              @update:model-value="selectLanguage"
+            />
+            <UButton class="sample-button" color="neutral" variant="ghost" size="xs" @click="code = samples[language] ?? ''">
+              Load example
+            </UButton>
             <span class="toolbar-divider"></span>
             <div class="theme-dots" aria-label="Choose a theme">
               <button v-for="item in themes" :key="item.name" :title="item.name" :aria-label="`${item.name} theme`" :class="{ active: theme === item.name }" :style="{ '--dot': item.bg, '--ring': item.accent }" @click="theme = item.name"></button>
             </div>
           </div>
           <div class="toolbar-right">
-            <div class="select-wrap custom-dropdown font-select" @keydown="handleMenuKeys">
-              <button ref="fontTrigger" class="dropdown-trigger font-trigger" type="button" aria-label="Choose code font" aria-haspopup="listbox" :aria-expanded="fontOpen" @click="openFontMenu">
-                <span>{{ font }}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-              </button>
-              <div v-if="fontOpen" class="dropdown-panel font-panel">
-                <div class="panel-heading"><span>Code font</span><span>PREVIEW</span></div>
-                <div class="dropdown-options" role="listbox" aria-label="Fonts">
-                  <button v-for="item in fonts" :key="item" class="dropdown-option font-option" :class="{ selected: font === item }" type="button" role="option" :aria-selected="font === item" :data-font="item" @click="selectFont">
-                    <span class="font-name" :style="{ fontFamily: item + ', monospace' }">{{ item }}</span>
-                    <span class="font-sample" :style="{ fontFamily: item + ', monospace' }">Aa 0123</span>
-                    <span v-if="font === item" class="option-check">✓</span>
-                  </button>
-                </div>
-                <div class="dropdown-foot"><span>Changes apply instantly</span></div>
-              </div>
-            </div>
+            <USelectMenu v-model="font" :items="fonts" aria-label="Choose code font" class="font-menu" />
             <span class="toolbar-divider"></span>
             <button class="icon-button" aria-label="Decrease font size" title="Decrease font size" @click="fontSize = Math.max(11, fontSize - 1)">−</button>
             <span class="size-value">{{ fontSize }}<small>px</small></span>
@@ -578,7 +594,9 @@ async function downloadImage() {
               <div class="shot-header">
                 <div class="window-dots"><i></i><i></i><i></i></div>
                 <span class="file-label">{{ language.toLowerCase() }} <span class="file-dot">·</span> <input v-model="fileName" class="file-name-input" aria-label="Snippet title" placeholder="untitled" :style="{ width: `${Math.max(7, (fileName || 'untitled').length + 1)}ch` }"></span>
-                <button class="copy-button" @click="copyCode"><svg v-if="!copied" viewBox="0 0 18 18" aria-hidden="true"><rect x="6" y="5" width="9" height="10" rx="1.5"/><path d="M12 5V3.8A.8.8 0 0 0 11.2 3H4.8a.8.8 0 0 0-.8.8v7.4a.8.8 0 0 0 .8.8H6"/></svg><svg v-else viewBox="0 0 18 18" aria-hidden="true"><path d="m4 9 3.2 3.2L14 5.5"/></svg>{{ copied ? 'Copied!' : 'Copy' }}</button>
+                <UButton class="copy-button" color="neutral" variant="ghost" size="xs" :aria-label="copied ? 'Code copied' : 'Copy code'" @click="copyCode">
+                  <svg v-if="!copied" viewBox="0 0 18 18" aria-hidden="true"><rect x="6" y="5" width="9" height="10" rx="1.5"/><path d="M12 5V3.8A.8.8 0 0 0 11.2 3H4.8a.8.8 0 0 0-.8.8v7.4a.8.8 0 0 0 .8.8H6"/></svg><svg v-else viewBox="0 0 18 18" aria-hidden="true"><path d="m4 9 3.2 3.2L14 5.5"/></svg>{{ copied ? 'Copied!' : 'Copy' }}
+                </UButton>
               </div>
               <div class="code-body">
                 <div v-if="showLines" class="line-numbers" aria-hidden="true"><span v-for="(_, index) in lines" :key="index">{{ index + 1 }}</span></div>
@@ -613,22 +631,25 @@ async function downloadImage() {
           <span class="bottom-divider"></span>
           <div class="control-group padding-control">
             <span class="control-label">Padding</span>
-            <input v-model="padding" type="range" min="24" max="80" step="4" aria-label="Preview padding">
+            <USlider v-model="padding" class="setting-slider padding-slider" color="neutral" :min="24" :max="80" :step="4" aria-label="Preview padding" />
+            <output class="setting-value">{{ padding }}px</output>
           </div>
           <div class="control-group range-control">
             <label for="background-opacity">BG opacity</label>
-            <input id="background-opacity" v-model="backgroundOpacity" type="range" min="0" max="100" step="5" aria-label="Background opacity">
+            <USlider v-model="backgroundOpacity" class="setting-slider" color="neutral" :min="0" :max="100" :step="5" aria-label="Background opacity" />
             <output>{{ backgroundOpacity }}%</output>
           </div>
           <div class="control-group range-control glass-control">
             <label for="glass-effect">Glass</label>
-            <input id="glass-effect" v-model="glassEffect" type="range" min="0" max="100" step="5" aria-label="Glass effect intensity">
+            <USlider v-model="glassEffect" class="setting-slider" color="neutral" :min="0" :max="100" :step="5" aria-label="Glass effect intensity" />
             <output>{{ glassEffect }}%</output>
           </div>
           <span class="bottom-divider optional-divider"></span>
           <label class="toggle-control"><input v-model="showLines" type="checkbox"><span class="toggle"></span><span>Line numbers</span></label>
           <div class="bottom-spacer"></div>
-          <button class="download-button" @click="downloadImage"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 13v3h12v-3"/></svg> Download PNG <span>↗</span></button>
+          <UButton class="download-button" color="neutral" variant="solid" size="sm" :loading="isExporting" @click="downloadImage">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 13v3h12v-3"/></svg> {{ isExporting ? 'Preparing…' : 'Download PNG' }} <span>↗</span>
+          </UButton>
         </div>
       </section>
 
@@ -685,6 +706,74 @@ h1 { margin: 12px 0 6px; color: #292d27; font-size: clamp(32px, 4vw, 43px); line
 .bottom-spacer { flex: 1; }.download-button { padding: 9px 12px; white-space: nowrap; font-size: 10px; }.download-button svg { width: 14px; height: 14px; }.download-button > span { margin-left: 3px; color: #c9d4b5; font-size: 13px; }
 .footer { display: flex; justify-content: space-between; padding: 18px 3px; color: #9b9f95; font-size: 10px; }.heart { color: #b2be96; font-size: 11px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+body { min-width: 320px; }
+.language-menu { width: 132px; }
+.font-menu { width: 150px; font-family: 'DM Mono', monospace; font-size: 10px; }
+.sample-button { white-space: nowrap; color: #777d71; }
+.setting-slider { width: 58px; }
+.padding-slider { width: 76px; }
+.setting-value { min-width: 28px; color: #a0a498; text-align: right; font: 9px 'DM Mono', monospace; }
+.language-indicator { display: inline-flex; align-items: center; gap: 6px; color: #73796c; font: 11px 'DM Mono', monospace; white-space: nowrap; }
+.language-indicator svg { width: 16px; height: 16px; }
+.saved[role="status"] { white-space: nowrap; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #83946c; outline-offset: 3px; }
+.theme-dots button:focus-visible, .swatch:focus-visible, .photo-swatch:focus-visible { outline: 2px solid #64794a; outline-offset: 3px; }
+.copy-button { min-height: 26px; }
+.download-button:disabled, .share-button:disabled { cursor: wait; opacity: .72; }
+html.dark .page-shell { color: #e6e8df; background-color: #141711; background-image: radial-gradient(#30352b 0.65px, transparent 0.65px); }
+html.dark .topbar { border-color: #2c3128; background: rgba(24, 27, 21, .92); }
+html.dark .brand { color: #eef0e8; }
+html.dark .brand-light { color: #a4aa9a; }
+html.dark .brand-mark { background: #d6dfc5; }
+html.dark .brand-mark span { background: #404b32; }
+html.dark .saved { color: #a1a797; }
+html.dark .saved i { background: #a8c18e; }
+html.dark .language-indicator { color: #c1c8b4; }
+html.dark h1 { color: #eff1e9; }
+html.dark h1 em { color: #b9ca96; }
+html.dark .eyebrow, html.dark .intro p { color: #a3a997; }
+html.dark .editor-card { border-color: #34392f; background: #1d211a; box-shadow: 0 16px 44px rgba(0, 0, 0, .24); }
+html.dark .toolbar, html.dark .bottom-controls { border-color: #34392f; }
+html.dark .stage { background-color: #20241d; background-image: conic-gradient(#292e25 25%, #20241d 0 50%, #292e25 0 75%, #20241d 0); }
+html.dark .toolbar-divider, html.dark .bottom-divider { background: #3b4036; }
+html.dark .theme-dots button { border-color: #1d211a; }
+html.dark .theme-dots button.active { outline-width: 2px; }
+html.dark .icon-button { color: #c2c7b8; }
+html.dark .icon-button:hover { background: #30362b; }
+html.dark .size-value { color: #c5cabb; }
+html.dark .size-value small, html.dark .control-label, html.dark .range-control, html.dark .toggle-control { color: #b0b6a5; }
+html.dark .range-control output, html.dark .setting-value { color: #9da591; }
+html.dark .background-tabs { border-color: #3a4034; background: #252a22; }
+html.dark .background-tabs button { color: #a5ac9b; }
+html.dark .background-tabs button.active { color: #f0f2e9; background: #3a4033; box-shadow: 0 1px 3px #0005; }
+html.dark .swatch, html.dark .photo-swatch { border-color: #555b4e; }
+html.dark .sample-button { color: #c1c8b4; }
+html.dark .sample-button:hover { background: #30362b; }
+html.dark .share-button, html.dark .download-button { color: #1a1e16; background: #d4dfc1; }
+html.dark .share-button:hover, html.dark .download-button:hover { background: #e2ebd4; }
+html.dark .download-button > span { color: #536044; }
+html.dark .footer { color: #a1a695; }
+html.dark .heart { color: #c1cf9f; }
+@media (max-width: 720px) {
+  .language-menu { width: 112px; }
+  .font-menu { width: 128px; }
+  .padding-slider { width: 58px; }
+  .setting-slider { width: 52px; }
+}
+@media (max-width: 460px) {
+  .saved { display: none; }
+  .language-indicator span { display: none; }
+  .language-menu { width: 100px; }
+  .font-menu { width: 112px; }
+  .sample-button { padding-inline: 4px; font-size: 9px; }
+  .toolbar-left, .toolbar-right { gap: 6px; }
+  .bottom-controls { gap: 12px 10px; }
+  .background-swatches { gap: 5px; }
+  .swatch { width: 16px; height: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
 @media (max-width: 720px) { .topbar { height: 62px; padding: 0 20px; }.saved { display: none; }.workspace { width: calc(100% - 28px); }.intro { padding: 34px 0 22px; }.stage { min-height: 300px; padding: 24px 16px 20px; }.code-shot { padding-left: 22px; padding-right: 22px; }.bottom-controls { flex-wrap: wrap; padding: 13px 15px; gap: 13px; }.optional-divider { display: none; }.bottom-spacer { display: none; }.download-button { margin-left: auto; }.padding-control input { width: 58px; }.toolbar { padding: 0 14px; }.font-select { max-width: 145px; }.font-trigger { max-width: 125px; overflow: hidden; }.footer { padding: 14px 1px; font-size: 9px; } }
 @media (max-width: 460px) { .topbar-right { gap: 0; }.share-button { padding: 9px 11px; }.toolbar-left, .toolbar-right { gap: 8px; }.theme-dots { gap: 5px; }.theme-dots button { width: 13px; height: 13px; }.language-select .dropdown-trigger { min-width: 84px; max-width: 96px; overflow: hidden; }.font-select { max-width: 110px; }.font-select .dropdown-trigger { max-width: 90px; overflow: hidden; }.font-select .dropdown-panel { right: -5px; width: 250px; }.language-select .dropdown-panel { width: 245px; }.bottom-controls { gap: 11px; }.control-label { font-size: 9px; }.toggle-control { font-size: 9px; } }
 </style>
