@@ -1,0 +1,19 @@
+# Codeshot
+
+> Codeshot turns a code snippet into a styled image. Browser agents can use the agent-friendly page to paste code, choose a language, open the editor, then copy a PNG or download PNG, JPEG, or JPG.
+
+Codeshot runs in the user's browser. The agent handoff uses session storage in the same tab; snippets are not uploaded by the agent workflow. The editor can save its workspace locally in the browser.
+
+## Use Codeshot
+
+- [Agent-friendly workflow](/agent): Paste a snippet, select its language, optionally set an image title, then choose **Open in editor**. In the editor, review the image, then select **Copy PNG** or choose PNG, JPEG, or JPG and download it.
+- [Codeshot editor](/): Main editor for syntax highlighting, themes, backgrounds, typography, preview, clipboard copy, and image export.
+
+## Agent workflow
+
+1. Open `/agent` in the same browser tab and origin where the image will be created.
+2. Paste the user's code into **Code snippet**. Select the matching **Language** and optionally set **Image title**.
+3. Activate **Open in editor**. Codeshot transfers the snippet to the editor in this tab.
+4. Review the preview. Use **Copy PNG** to place the image on the clipboard, or select PNG, JPEG, or JPG and activate the download button.
+
+Clipboard image writing depends on browser support and permissions. If it is unavailable, download the PNG instead.

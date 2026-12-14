@@ -250,26 +250,47 @@ function selectLanguage(selected: string) {
 }
 
 function restoreWorkspace() {
+  let receivedAgentSnippet = false
   try {
     const saved = localStorage.getItem(storageKey)
-    if (!saved) return
-    const state = JSON.parse(saved) as Record<string, unknown>
-    if (typeof state.code === 'string') code.value = state.code
-    if (typeof state.language === 'string' && languages.includes(state.language)) language.value = state.language
-    if (typeof state.fileName === 'string') fileName.value = state.fileName
-    if (typeof state.theme === 'string' && themes.some(item => item.name === state.theme)) theme.value = state.theme
-    if (typeof state.font === 'string' && fonts.includes(state.font)) font.value = state.font
-    if (typeof state.fontSize === 'number') fontSize.value = Math.min(24, Math.max(11, state.fontSize))
-    if (typeof state.padding === 'number') padding.value = Math.min(80, Math.max(24, state.padding))
-    if (typeof state.backgroundOpacity === 'number') backgroundOpacity.value = Math.min(100, Math.max(0, state.backgroundOpacity))
-    if (typeof state.glassEffect === 'number') glassEffect.value = Math.min(100, Math.max(0, state.glassEffect))
-    if (typeof state.showLines === 'boolean') showLines.value = state.showLines
-    if (typeof state.exportFormat === 'string' && exportFormats.includes(state.exportFormat as (typeof exportFormats)[number])) exportFormat.value = state.exportFormat as (typeof exportFormats)[number]
-    if (typeof state.background === 'string' && backgrounds.some(item => item.name === state.background)) background.value = state.background
-    if (state.backgroundMode === 'gradient' || state.backgroundMode === 'image') backgroundMode.value = state.backgroundMode
-    if (typeof state.imagePreset === 'string' && imageBackgrounds.some(item => item.name === state.imagePreset)) imagePreset.value = state.imagePreset
+    if (saved) {
+      const state = JSON.parse(saved) as Record<string, unknown>
+      if (typeof state.code === 'string') code.value = state.code
+      if (typeof state.language === 'string' && languages.includes(state.language)) language.value = state.language
+      if (typeof state.fileName === 'string') fileName.value = state.fileName
+      if (typeof state.theme === 'string' && themes.some(item => item.name === state.theme)) theme.value = state.theme
+      if (typeof state.font === 'string' && fonts.includes(state.font)) font.value = state.font
+      if (typeof state.fontSize === 'number') fontSize.value = Math.min(24, Math.max(11, state.fontSize))
+      if (typeof state.padding === 'number') padding.value = Math.min(80, Math.max(24, state.padding))
+      if (typeof state.backgroundOpacity === 'number') backgroundOpacity.value = Math.min(100, Math.max(0, state.backgroundOpacity))
+      if (typeof state.glassEffect === 'number') glassEffect.value = Math.min(100, Math.max(0, state.glassEffect))
+      if (typeof state.showLines === 'boolean') showLines.value = state.showLines
+      if (typeof state.exportFormat === 'string' && exportFormats.includes(state.exportFormat as (typeof exportFormats)[number])) exportFormat.value = state.exportFormat as (typeof exportFormats)[number]
+      if (typeof state.background === 'string' && backgrounds.some(item => item.name === state.background)) background.value = state.background
+      if (state.backgroundMode === 'gradient' || state.backgroundMode === 'image') backgroundMode.value = state.backgroundMode
+      if (typeof state.imagePreset === 'string' && imageBackgrounds.some(item => item.name === state.imagePreset)) imagePreset.value = state.imagePreset
+    }
   } catch {
     // Storage can be unavailable in private or restricted browsing contexts.
+  }
+  try {
+    const incoming = sessionStorage.getItem('codeshot:agent-input:v1')
+    if (incoming) {
+      const state = JSON.parse(incoming) as Record<string, unknown>
+      if (typeof state.code === 'string' && typeof state.language === 'string' && languages.includes(state.language)) {
+        code.value = state.code
+        language.value = state.language
+        if (typeof state.fileName === 'string') fileName.value = state.fileName
+        receivedAgentSnippet = true
+      }
+      sessionStorage.removeItem('codeshot:agent-input:v1')
+    }
+  } catch {
+    // Ignore malformed or unavailable handoff data.
+  }
+  if (receivedAgentSnippet) {
+    toast.add({ title: 'Snippet ready', description: 'Review the preview, then copy or export your image.', color: 'success' })
+    nextTick(() => document.getElementById('code-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 }
 
@@ -715,6 +736,7 @@ function copyImage() {
       <footer class="footer">
         <span>Made for the love of code <span class="heart">♥</span></span>
         <span>Free, forever. No account needed.</span>
+        <NuxtLink class="agent-link" to="/agent">Agent-friendly mode</NuxtLink>
         <span class="footer-credit">Developed &amp; maintained by <a href="https://techxtrasol.com" target="_blank" rel="noreferrer">TechXtraSol</a> · @techxtrasol.com</span>
       </footer>
     </main>
@@ -881,6 +903,8 @@ h1 { margin-top: 19px; font-size: clamp(38px, 5vw, 56px); letter-spacing: -.055e
 .footer-credit { flex-basis: 100%; text-align: center; }
 .footer-credit a { color: #697b4e; font-weight: 650; text-decoration: none; }
 .footer-credit a:hover { text-decoration: underline; }
+.agent-link { color: #697b4e; font-weight: 600; text-decoration: none; }
+.agent-link:hover { text-decoration: underline; }
 html.dark .page-shell { background-color: #141711; background-image: radial-gradient(#30352b 0.7px, transparent 0.7px); }
 html.dark .eyebrow { border-color: #394132; color: #c3cbb8; background: #21271d; }
 html.dark .workflow-nav { border-color: #394132; background: rgba(29,33,26,.9); box-shadow: 0 8px 26px #0003; }
@@ -893,6 +917,7 @@ html.dark .copy-image-button { border-color: #49513f; background: #252a22; }
 html.dark .copy-image-button:hover { background: #30362b; }
 html.dark .footer { color: #a1a695; }
 html.dark .footer-credit a { color: #c1cf9f; }
+html.dark .agent-link { color: #c1cf9f; }
 @media (max-width: 850px) {
   .bottom-controls { align-items: flex-start; }
   .bottom-spacer { display: none; }

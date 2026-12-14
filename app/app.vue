@@ -3,3 +3,11 @@
     <NuxtPage />
   </UApp>
 </template>
+
+<script setup lang="ts">
+useHead({
+  link: [
+    { rel: 'describedby', href: '/llms.txt' },
+  ],
+})
+</script>
