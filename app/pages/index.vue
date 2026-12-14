@@ -79,6 +79,8 @@ const copied = ref(false)
 const isExporting = ref(false)
 const hasMounted = ref(false)
 const saveState = ref<'saved' | 'saving' | 'error'>('saved')
+const exportFormats = ['PNG', 'JPEG', 'JPG'] as const
+const exportFormat = ref<(typeof exportFormats)[number]>('PNG')
 const toast = useToast()
 const storageKey = 'codeshot:workspace:v1'
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -262,6 +264,7 @@ function restoreWorkspace() {
     if (typeof state.backgroundOpacity === 'number') backgroundOpacity.value = Math.min(100, Math.max(0, state.backgroundOpacity))
     if (typeof state.glassEffect === 'number') glassEffect.value = Math.min(100, Math.max(0, state.glassEffect))
     if (typeof state.showLines === 'boolean') showLines.value = state.showLines
+    if (typeof state.exportFormat === 'string' && exportFormats.includes(state.exportFormat as (typeof exportFormats)[number])) exportFormat.value = state.exportFormat as (typeof exportFormats)[number]
     if (typeof state.background === 'string' && backgrounds.some(item => item.name === state.background)) background.value = state.background
     if (state.backgroundMode === 'gradient' || state.backgroundMode === 'image') backgroundMode.value = state.backgroundMode
     if (typeof state.imagePreset === 'string' && imageBackgrounds.some(item => item.name === state.imagePreset)) imagePreset.value = state.imagePreset
@@ -276,7 +279,7 @@ onMounted(() => {
 })
 
 watch(
-  [code, language, fileName, theme, font, fontSize, padding, backgroundOpacity, glassEffect, showLines, background, backgroundMode, imagePreset],
+  [code, language, fileName, theme, font, fontSize, padding, backgroundOpacity, glassEffect, showLines, background, backgroundMode, imagePreset, exportFormat],
   () => {
     if (!hasMounted.value) return
     if (saveTimer) clearTimeout(saveTimer)
@@ -289,6 +292,7 @@ watch(
           backgroundOpacity: backgroundOpacity.value, glassEffect: glassEffect.value,
           showLines: showLines.value, background: background.value,
           backgroundMode: backgroundMode.value, imagePreset: imagePreset.value,
+          exportFormat: exportFormat.value,
         }))
         saveState.value = 'saved'
       } catch {
@@ -417,7 +421,7 @@ async function copyCode() {
   }
 }
 
-async function downloadImage() {
+async function exportImage(action: 'download' | 'copy' = 'download') {
   if (isExporting.value) return
   isExporting.value = true
   try {
@@ -433,6 +437,10 @@ async function downloadImage() {
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas is unavailable')
   ctx.scale(scale, scale)
+  if (action === 'download' && exportFormat.value !== 'PNG') {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+  }
   if (backgroundMode.value === 'image') {
     try {
       const image = await loadBackgroundImage(activeImage.value.src)
@@ -515,17 +523,54 @@ async function downloadImage() {
       x += ctx.measureText(text).width
     }
   })
-  const link = document.createElement('a')
   const safeName = (fileName.value.trim() || 'untitled').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
-  link.download = `${safeName || 'untitled'}.png`
-  link.href = canvas.toDataURL('image/png')
-  link.click()
-  toast.add({ title: 'Image downloaded', description: `${link.download} is ready to share.`, color: 'success' })
+  if (action === 'copy') {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+      throw new Error('Image clipboard access is not supported by this browser')
+    }
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((result) => {
+        if (result) resolve(result)
+        else reject(new Error('Could not create PNG image'))
+      }, 'image/png')
+    })
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    toast.add({ title: 'Image copied', description: 'Your screenshot is ready to paste.', color: 'success' })
+  } else {
+    const extension = exportFormat.value.toLowerCase()
+    const mimeType = extension === 'png' ? 'image/png' : 'image/jpeg'
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((result) => {
+        if (result) resolve(result)
+        else reject(new Error(`Could not create ${extension.toUpperCase()} image`))
+      }, mimeType, 0.92)
+    })
+    const link = document.createElement('a')
+    link.download = `${safeName || 'untitled'}.${extension}`
+    link.href = URL.createObjectURL(blob)
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    toast.add({ title: 'Image downloaded', description: `${link.download} is ready to share.`, color: 'success' })
+  }
   } catch {
-    toast.add({ title: 'Export failed', description: 'Please try again. If the issue continues, try a smaller snippet.', color: 'error' })
+    toast.add({
+      title: action === 'copy' ? 'Could not copy image' : 'Export failed',
+      description: action === 'copy'
+        ? 'Clipboard image access may not be supported here. Try downloading the PNG instead.'
+        : 'Please try again. If the issue continues, try a smaller snippet.',
+      color: 'error',
+    })
   } finally {
     isExporting.value = false
   }
+}
+
+function downloadImage() {
+  return exportImage('download')
+}
+
+function copyImage() {
+  return exportImage('copy')
 }
 </script>
 
@@ -544,7 +589,7 @@ async function downloadImage() {
         </span>
         <UColorModeButton aria-label="Toggle light and dark theme" title="Toggle light and dark theme" size="sm" />
         <UButton class="share-button" color="neutral" variant="solid" size="sm" :loading="isExporting" @click="downloadImage">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 11v5h12v-5" /></svg> Export image
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 11v5h12v-5" /></svg> Export {{ exportFormat }}
         </UButton>
       </div>
     </header>
@@ -556,7 +601,15 @@ async function downloadImage() {
         <p>Paste or write code, make it yours, then download a share-ready image.</p>
       </section>
 
-      <section class="editor-card">
+      <nav class="workflow-nav" aria-label="Create your image">
+        <a href="#code-editor"><span>01</span><span>Write code</span></a>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <a href="#style-controls"><span>02</span><span>Make it yours</span></a>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <a href="#export-actions"><span>03</span><span>Export & share</span></a>
+      </nav>
+
+      <section id="code-editor" class="editor-card">
         <div class="toolbar">
           <div class="toolbar-left">
             <USelectMenu
@@ -584,7 +637,7 @@ async function downloadImage() {
           </div>
         </div>
 
-        <div class="stage" :class="{ 'is-transparent': backgroundOpacity < 100 }">
+        <div id="preview" class="stage" :class="{ 'is-transparent': backgroundOpacity < 100 }">
           <div class="stage-art" :style="{ opacity: backgroundOpacity / 100 }" aria-hidden="true">
             <img v-if="backgroundMode === 'image'" class="stage-photo" :src="activeImage.src" alt="">
             <div v-else class="stage-gradient" :style="{ backgroundImage: stageGradient }"></div>
@@ -612,7 +665,7 @@ async function downloadImage() {
           </div>
         </div>
 
-        <div class="bottom-controls">
+        <div id="style-controls" class="bottom-controls">
           <div class="control-group">
             <div class="background-tabs" role="tablist" aria-label="Background type">
               <button type="button" role="tab" :aria-selected="backgroundMode === 'gradient'" :class="{ active: backgroundMode === 'gradient' }" @click="backgroundMode = 'gradient'">Gradients</button>
@@ -647,13 +700,23 @@ async function downloadImage() {
           <span class="bottom-divider optional-divider"></span>
           <label class="toggle-control"><input v-model="showLines" type="checkbox"><span class="toggle"></span><span>Line numbers</span></label>
           <div class="bottom-spacer"></div>
-          <UButton class="download-button" color="neutral" variant="solid" size="sm" :loading="isExporting" @click="downloadImage">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 13v3h12v-3"/></svg> {{ isExporting ? 'Preparing…' : 'Download PNG' }} <span>↗</span>
-          </UButton>
+          <div id="export-actions" class="export-actions">
+            <USelectMenu v-model="exportFormat" :items="exportFormats" aria-label="Export image format" class="format-menu" />
+            <UButton class="copy-image-button" color="neutral" variant="outline" size="sm" :loading="isExporting" @click="copyImage">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="10" height="11" rx="1.5"/><path d="M13 6V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 14H6"/></svg> Copy PNG
+            </UButton>
+            <UButton class="download-button" color="neutral" variant="solid" size="sm" :loading="isExporting" @click="downloadImage">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 13v3h12v-3"/></svg> {{ isExporting ? 'Preparing…' : `Download ${exportFormat}` }} <span>↗</span>
+            </UButton>
+          </div>
         </div>
       </section>
 
-      <footer class="footer"><span>Made for the love of code <span class="heart">♥</span></span><span>Free, forever. No account needed.</span></footer>
+      <footer class="footer">
+        <span>Made for the love of code <span class="heart">♥</span></span>
+        <span>Free, forever. No account needed.</span>
+        <span class="footer-credit">Developed &amp; maintained by <a href="https://techxtrasol.com" target="_blank" rel="noreferrer">TechXtraSol</a> · @techxtrasol.com</span>
+      </footer>
     </main>
   </div>
 </template>
@@ -719,6 +782,8 @@ body { min-width: 320px; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #83946c; outline-offset: 3px; }
 .theme-dots button:focus-visible, .swatch:focus-visible, .photo-swatch:focus-visible { outline: 2px solid #64794a; outline-offset: 3px; }
 .copy-button { min-height: 26px; }
+.copy-image-button { padding: 9px 11px; white-space: nowrap; font-size: 10px; }
+.copy-image-button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .download-button:disabled, .share-button:disabled { cursor: wait; opacity: .72; }
 html.dark .page-shell { color: #e6e8df; background-color: #141711; background-image: radial-gradient(#30352b 0.65px, transparent 0.65px); }
 html.dark .topbar { border-color: #2c3128; background: rgba(24, 27, 21, .92); }
@@ -752,6 +817,8 @@ html.dark .sample-button:hover { background: #30362b; }
 html.dark .share-button, html.dark .download-button { color: #1a1e16; background: #d4dfc1; }
 html.dark .share-button:hover, html.dark .download-button:hover { background: #e2ebd4; }
 html.dark .download-button > span { color: #536044; }
+html.dark .copy-image-button { color: #d4dfc1; border-color: #687257; }
+html.dark .copy-image-button:hover { background: #30362b; }
 html.dark .footer { color: #a1a695; }
 html.dark .heart { color: #c1cf9f; }
 @media (max-width: 720px) {
@@ -776,4 +843,99 @@ html.dark .heart { color: #c1cf9f; }
 }
 @media (max-width: 720px) { .topbar { height: 62px; padding: 0 20px; }.saved { display: none; }.workspace { width: calc(100% - 28px); }.intro { padding: 34px 0 22px; }.stage { min-height: 300px; padding: 24px 16px 20px; }.code-shot { padding-left: 22px; padding-right: 22px; }.bottom-controls { flex-wrap: wrap; padding: 13px 15px; gap: 13px; }.optional-divider { display: none; }.bottom-spacer { display: none; }.download-button { margin-left: auto; }.padding-control input { width: 58px; }.toolbar { padding: 0 14px; }.font-select { max-width: 145px; }.font-trigger { max-width: 125px; overflow: hidden; }.footer { padding: 14px 1px; font-size: 9px; } }
 @media (max-width: 460px) { .topbar-right { gap: 0; }.share-button { padding: 9px 11px; }.toolbar-left, .toolbar-right { gap: 8px; }.theme-dots { gap: 5px; }.theme-dots button { width: 13px; height: 13px; }.language-select .dropdown-trigger { min-width: 84px; max-width: 96px; overflow: hidden; }.font-select { max-width: 110px; }.font-select .dropdown-trigger { max-width: 90px; overflow: hidden; }.font-select .dropdown-panel { right: -5px; width: 250px; }.language-select .dropdown-panel { width: 245px; }.bottom-controls { gap: 11px; }.control-label { font-size: 9px; }.toggle-control { font-size: 9px; } }
+html { scroll-behavior: smooth; scroll-padding-top: 92px; }
+.page-shell { min-height: 100vh; background-color: #f6f7f3; background-image: radial-gradient(#d4d9cb 0.7px, transparent 0.7px); background-size: 18px 18px; }
+.topbar { position: sticky; z-index: 50; top: 0; height: 72px; padding-inline: max(24px, calc((100vw - 1240px) / 2)); backdrop-filter: blur(18px); }
+.topbar-right { gap: 16px; }
+.workspace { width: min(1160px, calc(100% - 48px)); padding-bottom: 24px; }
+.intro { padding: 52px 0 24px; }
+.eyebrow { display: inline-flex; align-items: center; padding: 7px 12px; border: 1px solid #e1e6d8; border-radius: 999px; background: rgba(255,255,255,.65); letter-spacing: .09em; }
+.eyebrow span { box-shadow: 0 0 0 4px #aabe822e; }
+h1 { margin-top: 19px; font-size: clamp(38px, 5vw, 56px); letter-spacing: -.055em; }
+.intro p { max-width: 560px; margin: 12px auto 0; font-size: 15px; line-height: 1.65; }
+.workflow-nav { display: flex; width: fit-content; max-width: 100%; align-items: center; justify-content: center; gap: 10px; margin: 0 auto 22px; padding: 7px; border: 1px solid #e5e8df; border-radius: 999px; background: rgba(255,255,255,.72); box-shadow: 0 6px 20px #313c2510; }
+.workflow-nav a { display: flex; align-items: center; gap: 9px; padding: 9px 14px; border-radius: 999px; color: #51584b; text-decoration: none; font-size: 12px; font-weight: 600; transition: background .18s, color .18s, transform .18s; }
+.workflow-nav a:hover { color: #334122; background: #eff3e8; transform: translateY(-1px); }
+.workflow-nav a span:first-child { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; color: #586747; background: #e8eedc; font: 10px 'DM Mono', monospace; }
+.workflow-arrow { color: #a4aa9a; font-size: 14px; }
+.editor-card { border-color: #e0e5d9; border-radius: 18px; box-shadow: 0 24px 70px rgba(45,51,39,.09), 0 3px 10px rgba(45,51,39,.035); }
+.toolbar { min-height: 68px; height: auto; padding: 12px 22px; }
+.toolbar-left, .toolbar-right { gap: 16px; }
+.stage { min-height: 420px; padding: 40px 52px; background-size: 28px 28px; }
+.shot-wrap { width: min(100%, 900px); }
+.code-shot { border-radius: 13px; box-shadow: 0 26px 65px rgba(15,17,14,.22); }
+.shot-shadow { inset: 18px -12px -14px; filter: blur(12px); }
+.bottom-controls { min-height: 78px; padding: 18px 22px; gap: 16px 20px; }
+.control-group { gap: 10px; }
+.control-label, .range-control, .toggle-control { font-size: 11px; }
+.background-tabs { padding: 3px; border-radius: 9px; }
+.background-tabs button { padding: 7px 10px; border-radius: 7px; font-size: 10px; }
+.swatch { width: 21px; height: 21px; border-radius: 7px; }
+.photo-swatch { width: 68px; height: 46px; border-radius: 8px; }
+.format-menu { width: 100px; }
+.export-actions { display: flex; align-items: center; gap: 9px; }
+.copy-image-button, .download-button { min-height: 40px; padding: 10px 14px; border-radius: 10px; font-size: 11px; font-weight: 650; }
+.copy-image-button { border-color: #dfe4d7; background: #fff; }
+.download-button { box-shadow: 0 5px 12px #222d1d1f; }
+.footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; padding: 24px 8px 34px; color: #858b7d; font-size: 11px; }
+.footer-credit { flex-basis: 100%; text-align: center; }
+.footer-credit a { color: #697b4e; font-weight: 650; text-decoration: none; }
+.footer-credit a:hover { text-decoration: underline; }
+html.dark .page-shell { background-color: #141711; background-image: radial-gradient(#30352b 0.7px, transparent 0.7px); }
+html.dark .eyebrow { border-color: #394132; color: #c3cbb8; background: #21271d; }
+html.dark .workflow-nav { border-color: #394132; background: rgba(29,33,26,.9); box-shadow: 0 8px 26px #0003; }
+html.dark .workflow-nav a { color: #d1d7c8; }
+html.dark .workflow-nav a:hover { color: #f0f3e9; background: #30382a; }
+html.dark .workflow-nav a span:first-child { color: #d0dbb9; background: #394631; }
+html.dark .workflow-arrow { color: #737c69; }
+html.dark .editor-card { border-color: #34392f; box-shadow: 0 24px 70px #0005, 0 3px 10px #0003; }
+html.dark .copy-image-button { border-color: #49513f; background: #252a22; }
+html.dark .copy-image-button:hover { background: #30362b; }
+html.dark .footer { color: #a1a695; }
+html.dark .footer-credit a { color: #c1cf9f; }
+@media (max-width: 850px) {
+  .bottom-controls { align-items: flex-start; }
+  .bottom-spacer { display: none; }
+  .export-actions { width: 100%; justify-content: flex-end; }
+  .footer { gap: 8px 14px; }
+}
+@media (max-width: 600px) {
+  html { scroll-padding-top: 78px; }
+  .topbar { height: 64px; padding-inline: 16px; }
+  .topbar-right { gap: 8px; }
+  .workspace { width: min(100% - 28px, 560px); }
+  .intro { padding: 36px 0 20px; }
+  h1 { font-size: clamp(36px, 10vw, 48px); }
+  .intro p { max-width: 370px; font-size: 13px; }
+  .workflow-nav { width: 100%; gap: 2px; padding: 5px; }
+  .workflow-nav a { flex: 1; justify-content: center; gap: 6px; padding: 8px 5px; font-size: 10px; }
+  .workflow-nav a span:first-child { width: 21px; height: 21px; font-size: 9px; }
+  .workflow-arrow { font-size: 11px; }
+  .toolbar { min-height: 62px; padding: 10px 12px; }
+  .toolbar-left, .toolbar-right { gap: 7px; }
+  .toolbar-divider { display: none; }
+  .theme-dots { gap: 5px; }
+  .stage { min-height: 320px; padding: 28px 12px; }
+  .code-shot { padding-left: 18px; padding-right: 18px; }
+  .bottom-controls { padding: 16px 14px; gap: 15px 18px; }
+  .control-group { flex-wrap: wrap; }
+  .background-swatches { flex-wrap: wrap; }
+  .export-actions { flex-wrap: wrap; }
+  .footer { flex-direction: column; align-items: center; text-align: center; }
+}
+@media (max-width: 390px) {
+  .brand { gap: 7px; font-size: 16px; }
+  .share-button { padding: 8px 10px; font-size: 10px; }
+  .language-indicator svg { width: 15px; height: 15px; }
+  .font-menu { width: 94px; }
+  .language-menu { width: 90px; }
+  .workflow-nav a { flex-direction: column; gap: 4px; }
+  .workflow-arrow { align-self: center; }
+  .format-menu { width: 86px; }
+  .copy-image-button, .download-button { flex: 1; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .workflow-nav a { transition: none; }
+}
 </style>
