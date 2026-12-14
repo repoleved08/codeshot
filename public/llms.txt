@@ -1,13 +1,14 @@
 # Codeshot
 
-> Codeshot turns a code snippet into a styled image. Browser agents can use the agent-friendly page to paste code, choose a language, open the editor, then copy a PNG or download PNG, JPEG, or JPG.
+> Codeshot turns a code snippet into a styled image. Browser agents can use the agent-friendly page; HTTP-capable agents can POST code to `/api/render` and receive PNG or JPEG bytes.
 
-Codeshot runs in the user's browser. The agent handoff uses session storage in the same tab; snippets are not uploaded by the agent workflow. The editor can save its workspace locally in the browser.
+The browser workflow hands snippets between pages using session storage in the same tab, and the editor saves workspace state locally. The render API receives submitted code to render it on the server; it does not intentionally persist request content. Do not submit secrets or sensitive source code.
 
 ## Use Codeshot
 
 - [Agent-friendly workflow](/agent): Paste a snippet, select its language, optionally set an image title, then choose **Open in editor**. In the editor, review the image, then select **Copy PNG** or choose PNG, JPEG, or JPG and download it.
 - [Codeshot editor](/): Main editor for syntax highlighting, themes, backgrounds, typography, preview, clipboard copy, and image export.
+- [Image render API](/api.md): POST JSON to `/api/render` and receive a rendered PNG or JPEG directly.
 
 ## Agent workflow
 
@@ -17,3 +18,5 @@ Codeshot runs in the user's browser. The agent handoff uses session storage in t
 4. Review the preview. Use **Copy PNG** to place the image on the clipboard, or select PNG, JPEG, or JPG and activate the download button.
 
 Clipboard image writing depends on browser support and permissions. If it is unavailable, download the PNG instead.
+
+The render API returns an image file; it does not write to an agent's system clipboard. Clipboard access must be provided by the agent's client or environment.
